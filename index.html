@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Landwirtschafts-Simulator</title>
+<style>
+:root{color-scheme:dark;font-family:Arial,Helvetica,sans-serif}*{box-sizing:border-box}body{margin:0;overflow:hidden;background:#18251a;color:#fff}canvas{display:block}#hud{position:fixed;inset:0;pointer-events:none}.panel{background:#101a16dc;border:1px solid #ffffff25;border-radius:12px;padding:12px 15px;box-shadow:0 8px 30px #0005;backdrop-filter:blur(8px)}#brand{position:absolute;top:16px;left:16px}#brand strong{font-size:18px}#brand small{display:block;color:#b8c8b7;margin-top:4px}#stats{position:absolute;top:16px;right:16px;display:flex;gap:10px}#stats .panel{min-width:110px;text-align:center}#stats b{display:block;font-size:19px;color:#b7ef8a;margin-top:4px}#help{position:absolute;bottom:16px;left:16px;max-width:330px;line-height:1.55;color:#dce7dc;font-size:13px}#actions{position:absolute;right:16px;bottom:16px;display:flex;gap:8px;pointer-events:auto;flex-wrap:wrap;justify-content:flex-end;max-width:380px}button{border:0;border-radius:9px;padding:11px 14px;background:#79a943;color:#10200c;font-weight:700;cursor:pointer}button:hover{background:#9acb5c}button.secondary{background:#26382d;color:white;border:1px solid #ffffff25}#toast{position:absolute;top:100px;left:50%;transform:translateX(-50%);background:#17251ddd;padding:10px 18px;border-radius:20px;opacity:0;transition:opacity .2s}#toast.show{opacity:1}#cross{position:absolute;left:50%;top:50%;width:18px;height:18px;transform:translate(-50%,-50%);opacity:.7}#cross:before,#cross:after{content:"";position:absolute;background:white}#cross:before{width:18px;height:2px;top:8px}#cross:after{height:18px;width:2px;left:8px}
+</style>
+</head>
+<body>
+<div id="hud">
+ <div id="brand" class="panel"><strong>🚜 Landwirtschafts-Simulator</strong><small>Hof Sonnenfeld · Früher Zugang</small></div>
+ <div id="stats"><div class="panel">Kontostand<b id="money">5.000 €</b></div><div class="panel">Feld<b id="field">Unbearbeitet</b></div></div>
+ <div id="cross"></div><div id="toast"></div>
+ <div id="help" class="panel"><b>Steuerung</b><br>W / ↑ – Vorwärts · S / ↓ – Rückwärts<br>A / ← und D / → – Lenken<br>Leertaste – Handbremse<br><b>Auf dem Feld:</b> Mit „Feld bearbeiten“ den Boden vorbereiten.</div>
+ <div id="actions"><button id="work">Feld bearbeiten</button><button id="sell" class="secondary">Ernte verkaufen</button><button id="reset" class="secondary">Zurück zum Hof</button></div>
+</div>
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x9ac8e6);scene.fog=new THREE.Fog(0x9ac8e6,75,180);
+const camera=new THREE.PerspectiveCamera(65,innerWidth/innerHeight,.1,300);
+const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;document.body.appendChild(renderer.domElement);
+scene.add(new THREE.HemisphereLight(0xdff1ff,0x59633b,2));
+const sun=new THREE.DirectionalLight(0xfff0d2,2.4);sun.position.set(-35,55,25);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.camera.left=-90;sun.shadow.camera.right=90;sun.shadow.camera.top=90;sun.shadow.camera.bottom=-90;scene.add(sun);
+const mat=(c,r=.9)=>new THREE.MeshStandardMaterial({color:c,roughness:r});
+const grass=mat(0x6f9c48),road=mat(0x77766b),soil=mat(0x79502e),soilDark=mat(0x52351f),red=mat(0xc73520),black=mat(0x171b1c),rubber=mat(0x202323),glass= new THREE.MeshStandardMaterial({color:0x9dd8e8,roughness:.2,metalness:.1});
+function cube(parent,w,h,d,m,x,y,z){const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);o.position.set(x,y,z);o.castShadow=true;o.receiveShadow=true;parent.add(o);return o}
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(240,240),grass);ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
+const roadMesh=new THREE.Mesh(new THREE.PlaneGeometry(9,115),road);roadMesh.rotation.x=-Math.PI/2;roadMesh.position.set(0,.015,-24);scene.add(roadMesh);
+const field=new THREE.Group();field.position.set(23,.03,-23);scene.add(field);
+cube(field,32,.12,38,soil,0,0,0);
+for(let i=-14;i<=14;i+=2){const row=cube(field,.13,.05,36,soilDark,i,.09,0);row.position.x=i}
+const borderMat=mat(0xe4c77c);for(const [x,z,w,d] of [[0,-19,32,.25],[0,19,32,.25],[-16,0,.25,38],[16,0,.25,38]])cube(field,w,.3,d,borderMat,x,.12,z);
+let fieldDone=false,hasCrop=false,money=5000,harvest=0;
+const tractor=new THREE.Group();scene.add(tractor);tractor.position.set(0,0,8);
+cube(tractor,2.4,.85,3.8,red,0,1.1,0);cube(tractor,1.65,1.45,1.8,red,0,2.05,-.35);cube(tractor,1.45,1.1,1.55,glass,0,2.15,-.38);cube(tractor,2.1,.18,1.2,black,0,1.8,-1.2);
+function wheel(x,z,r){const w=new THREE.Mesh(new THREE.CylinderGeometry(r,r,.48,20),rubber);w.rotation.z=Math.PI/2;w.position.set(x,r,z);w.castShadow=true;tractor.add(w);const hub=new THREE.Mesh(new THREE.CylinderGeometry(r*.48,r*.48,.5,16),mat(0x9ca3a2));hub.rotation.z=Math.PI/2;hub.position.copy(w.position);tractor.add(hub)}
+wheel(-1.22,1.15,.82);wheel(1.22,1.15,.82);wheel(-1.18,-1.2,.53);wheel(1.18,-1.2,.53);
+cube(tractor,.22,.35,.3,mat(0xffd66a),-.9,1.2,-1.95);cube(tractor,.22,.35,.3,mat(0xffd66a),.9,1.2,-1.95);
+const barn=new THREE.Group();scene.add(barn);barn.position.set(-13,0,-13);cube(barn,12,5,9,mat(0xb94c32),0,2.5,0);const roof=cube(barn,13,.5,10,mat(0x393e42),0,5.25,0);roof.rotation.z=.0;cube(barn,3,3.5,.15,mat(0x422a20),0,1.8,4.58);
+for(let i=0;i<34;i++){const x=(Math.random()-.5)*150,z=(Math.random()-.5)*145;if(Math.abs(x)<8||Math.abs(x-23)<19&&Math.abs(z+23)<24||Math.abs(x+13)<9&&Math.abs(z+13)<8)continue;const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.18,.28,2.1,7),mat(0x68442b));trunk.position.set(x,1,z);scene.add(trunk);const crown=new THREE.Mesh(new THREE.SphereGeometry(1.6+Math.random(),8,7),mat(0x3f713b));crown.position.set(x,3,z);crown.castShadow=true;scene.add(crown)}
+const keys={};addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if([' ','arrowup','arrowdown','arrowleft','arrowright'].includes(e.key.toLowerCase()))e.preventDefault()});addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+let speed=0,steer=0;const toast=t=>{const el=document.querySelector('#toast');el.textContent=t;el.classList.add('show');setTimeout(()=>el.classList.remove('show'),2300)};
+const nearField=()=>Math.hypot(tractor.position.x-23,tractor.position.z+23)<23;
+document.querySelector('#work').onclick=()=>{if(!nearField()){toast('Fahre mit dem Traktor zum markierten Feld.');return}if(!fieldDone){fieldDone=true;field.children.filter?.(()=>false);field.children.forEach((o,i)=>{if(i>0&&i<17)o.material=soilDark});document.querySelector('#field').textContent='Gepflügt';toast('Feld vorbereitet! Als Nächstes kannst du säen.')}else if(!hasCrop){hasCrop=true;document.querySelector('#field').textContent='Gesät';toast('Saat ausgebracht! Die Pflanzen wachsen.')}else{harvest+=1;document.querySelector('#field').textContent='Ernte bereit';toast('Ernte eingefahren! Verkaufe sie am Hof.')}};
+document.querySelector('#sell').onclick=()=>{if(harvest<1){toast('Du hast noch keine Ernte geladen.');return}money+=850*harvest;harvest=0;document.querySelector('#money').textContent=money.toLocaleString('de-DE')+' €';document.querySelector('#field').textContent='Abgeerntet';toast('Ernte verkauft: +850 €')};
+document.querySelector('#reset').onclick=()=>{tractor.position.set(0,0,8);tractor.rotation.y=0;speed=0;toast('Zurück auf dem Hof.')};
+const clock=new THREE.Clock();
+function animate(){requestAnimationFrame(animate);const dt=Math.min(clock.getDelta(),.04);const forward=keys.w||keys.arrowup,back=keys.s||keys.arrowdown,left=keys.a||keys.arrowleft,right=keys.d||keys.arrowright;
+if(forward)speed=Math.min(speed+dt*5,12);else if(back)speed=Math.max(speed-dt*7,-5);else speed*=Math.pow(.12,dt);if(keys[' '])speed*=Math.pow(.001,dt);
+const target=(left?1:0)-(right?1:0);steer+=(target-steer)*Math.min(1,dt*5);if(Math.abs(speed)>.15)tractor.rotation.y+=steer*dt*1.35*Math.sign(speed);
+tractor.position.x+=Math.sin(tractor.rotation.y)*speed*dt;tractor.position.z+=Math.cos(tractor.rotation.y)*speed*dt;
+tractor.position.x=THREE.MathUtils.clamp(tractor.position.x,-95,95);tractor.position.z=THREE.MathUtils.clamp(tractor.position.z,-95,95);
+const behind=new THREE.Vector3(0,5.2,9).applyAxisAngle(new THREE.Vector3(0,1,0),tractor.rotation.y);const desired=tractor.position.clone().add(behind);camera.position.lerp(desired,1-Math.pow(.001,dt));camera.lookAt(tractor.position.x,1.2,tractor.position.z);
+renderer.render(scene,camera)}
+animate();addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+</script></body></html>
